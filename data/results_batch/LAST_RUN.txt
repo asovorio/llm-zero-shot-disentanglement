@@ -1,4 +1,4 @@
 config=configs/batch.yaml
 method=best_response
-split=dev
-predictions=data\results_batch\best_response\dev\predictions.jsonl
+split=test
+predictions=data\results_batch\best_response\test\predictions.jsonl

@@ -1,6 +1,6 @@
 run:
   dataset: ubuntu_irc              
-  split: dev                       # train/dev/test (as applicable)
+  split: test                       # train/dev/test (as applicable)
   chunk_size: 50                   # Ubuntu IRC protocol
   seed: 0
 

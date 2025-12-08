@@ -24,6 +24,7 @@ from src.disentangle.datasets.ubuntu_irc import UbuntuIrcDataset
 from src.disentangle.methods.direct_assignment import (
     _build_user_prompt_for_step,
     _coerce_int,
+    _filter_clusters_for_window,
     _normalize_ids,
 )
 from src.disentangle.prompting.loader import PromptLoader
@@ -159,7 +160,11 @@ def main():
 
     states = _init_states(chunks)
     max_steps = max(st.size for st in states)
-    logger.info("Loaded %d chunks; chunk_size=%d; planning %d sequential batch steps.", len(states), run.chunk_size, max_steps)
+    window_size = int(run.chunk_size)
+    logger.info(
+        "Loaded %d chunks; chunk_size=%d; planning %d sequential batch steps.",
+        len(states), window_size, max_steps
+    )
 
     prompts = PromptLoader(Path(paths.prompts_dir))
     dataset_name = run.dataset.lower()
@@ -187,7 +192,10 @@ def main():
         for st in states:
             if step >= st.size:
                 continue
-            user_prompt = _build_user_prompt_for_step(st.display_ids, st.authors, st.texts, st.clusters, step)
+            window_start = max(0, step - window_size)
+            active_clusters = _filter_clusters_for_window(st.clusters, window_start, step)
+            prompt_clusters = [m for _, m in active_clusters]
+            user_prompt = _build_user_prompt_for_step(st.display_ids, st.authors, st.texts, prompt_clusters, step)
             cid = _make_custom_id(st.chunk_id, step)
             messages = [
                 {"role": "system", "content": system_prompt},
@@ -258,14 +266,14 @@ def main():
             if dataset_name == "ubuntu_irc" and st.is_system[idx]:
                 k = 0
 
-            if k is None or k <= 0 or k > len(st.clusters):
+            if k is None or k <= 0 or k > len(active_clusters):
                 new_idx = len(st.clusters)
                 st.clusters.append([idx])
                 st.labels[idx] = new_idx
             else:
-                target = k - 1
-                st.labels[idx] = target
-                st.clusters[target].append(idx)
+                global_idx = active_clusters[k - 1][0]
+                st.labels[idx] = global_idx
+                st.clusters[global_idx].append(idx)
 
         logger.info("Step %d: assignments updated for %d chunks.", step + 1, len(cid_to_state))
 

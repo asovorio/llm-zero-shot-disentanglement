@@ -60,7 +60,7 @@ def _build_user_prompt_for_step(
     i: int,
 ) -> str:
     """
-    Show full current cluster state (all messages assigned so far) + the one to assign.
+    Show current cluster state (messages provided in `clusters`) + the one to assign.
     Uses simple numeric DISPLAY IDs (1..n) in the prompt only.
     """
     lines: List[str] = []
@@ -73,11 +73,27 @@ def _build_user_prompt_for_step(
     return "\n".join(lines)
 
 
+def _filter_clusters_for_window(
+    clusters: List[List[int]], window_start: int, window_end: int
+) -> List[tuple[int, List[int]]]:
+    """
+    Return list of (global_cluster_idx, members_in_window) for clusters that have
+    at least one member in [window_start, window_end).
+    """
+    active: List[tuple[int, List[int]]] = []
+    for idx, members in enumerate(clusters):
+        window_members = [m for m in members if window_start <= m < window_end]
+        if window_members:
+            active.append((idx, window_members))
+    return active
+
+
 @dataclass
 class DirectAssignmentRunner:
     client: OpenAIClient
     prompts: PromptLoader
     dataset: str = "ubuntu_irc"  # used for Ubuntu-specific rule on system messages
+    window_size: int = 50       # sliding window size for prompts
 
     def run_chunk(
         self,
@@ -91,7 +107,8 @@ class DirectAssignmentRunner:
         Direct Assignment:
 
           For i = 0..n-1:
-            - Show ALL clusters formed so far (1..K), each with all members as "ID: text".
+            - Show clusters with members in the sliding window of previous messages
+              (i - window_size .. i-1), each with visible members as "ID: text".
             - Show the next message i as "Next message to assign: ID: text".
             - Model returns {"conversation_id": k} where k in {0, 1..K}; 0 means new conversation.
             - If Ubuntu + message i is a system message, the correct output is 0 (we still call the model,
@@ -129,7 +146,10 @@ class DirectAssignmentRunner:
         labels: List[int] = [-1] * n
 
         for i in range(n):
-            user_prompt = _build_user_prompt_for_step(display_ids, authors, texts, clusters, i)
+            window_start = max(0, i - self.window_size)
+            active_clusters = _filter_clusters_for_window(clusters, window_start, i)
+            prompt_clusters = [m for _, m in active_clusters]
+            user_prompt = _build_user_prompt_for_step(display_ids, authors, texts, prompt_clusters, i)
 
             # Always call the model (no short-circuit), as in the paper
             raw = self.client.chat(system=system_prompt, user=user_prompt)
@@ -148,15 +168,15 @@ class DirectAssignmentRunner:
             if self.dataset == "ubuntu_irc" and is_system[i]:
                 k = 0
 
-            # Fallbacks: k==None, k<=0, or k>len(clusters) => start a new conversation
-            if k is None or k <= 0 or k > len(clusters):
+            # Map model output to active cluster or start a new conversation
+            if k is None or k <= 0 or k > len(active_clusters):
                 new_idx = len(clusters)  # 0-based
                 clusters.append([i])
                 labels[i] = new_idx
             else:
-                # Assign to existing cluster (1..K -> 0..K-1)
-                labels[i] = (k - 1)
-                clusters[labels[i]].append(i)
+                global_idx = active_clusters[k - 1][0]
+                labels[i] = global_idx
+                clusters[global_idx].append(i)
 
         return {
             "chunk_id": chunk_id,

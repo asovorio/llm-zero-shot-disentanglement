@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 import shutil, textwrap, json, re, sys, os, colorsys, hashlib, random
 
 # ---------- config (edit if needed) ---------
-CHUNK_ID = "2005-06-27_000150"   # <-- the chunk to inspect
+CHUNK_ID = "2005-06-27"   # <-- the chunk/day to inspect
 CONFIG_YAML = "configs/batch.yaml"   # <-- same config you used for predictions/eval
 PRED_PATH = Path("data/results_batch/best_response/predictions-run1.jsonl")  # predictions JSONL
 
@@ -101,7 +101,7 @@ def build_distinct_palette(n: int, seed: str):
     return codes, hues
 
 
-def read_predictions_for_chunk(pred_path: Path, chunk_id: str, expected_len: int = 50):
+def read_predictions_for_chunk(pred_path: Path, chunk_id: str, expected_len: int | None = None):
     if not pred_path.exists():
         sys.exit(f"Missing predictions file: {pred_path}")
     for line in pred_path.read_text(encoding="utf-8").splitlines():
@@ -110,7 +110,7 @@ def read_predictions_for_chunk(pred_path: Path, chunk_id: str, expected_len: int
         row = json.loads(line)
         if row.get("chunk_id") == chunk_id:
             clusters = list(map(int, row["clusters"]))
-            if len(clusters) != expected_len:
+            if expected_len is not None and len(clusters) != expected_len:
                 sys.exit(f"{chunk_id}: expected {expected_len} preds, got {len(clusters)}")
             return clusters
     sys.exit(f"Chunk {chunk_id} not found in {pred_path}")
@@ -153,7 +153,7 @@ def main():
 
     ch = by_id[CHUNK_ID]
 
-    # 2) Extract gold labels & the 50 messages from the chunk object
+    # 2) Extract gold labels & messages from the chunk object
     gold = getattr(ch, "gold", None)
     if gold is None:
         sys.exit("Gold labels not found on chunk. Ensure your processed export includes conv_id and your dataset loader sets ch.gold.")

@@ -62,7 +62,12 @@ def main():
 
     def _process_chunk(ch):
         # Build a runner per task; share the same client & prompts
-        runner = BestResponseRunner(client=client, prompts=prompts, dataset=cfg.run.dataset)
+        runner = BestResponseRunner(
+            client=client,
+            prompts=prompts,
+            dataset=cfg.run.dataset,
+            window_size=cfg.run.chunk_size,
+        )
         ids = [str(getattr(m, "mid", getattr(m, "id", None))) for m in ch.messages]
         if any(mid is None for mid in ids):
             raise RuntimeError(f"[{ch.chunk_id}] Missing message ID (.mid/.id) for one or more messages.")

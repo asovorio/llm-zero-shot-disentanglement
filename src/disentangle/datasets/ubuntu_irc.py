@@ -202,13 +202,16 @@ class UbuntuIrcDataset:
     # public API
     def load_chunks(self) -> List[Chunk]:
         """
-        Chunking:
-          - group by session_id
-          - sort within session (by timestamp or original index)
-          - split into non-overlapping windows of EXACTLY self.chunk_size
+        Chunking (sliding-window friendly):
+          - group by session_id (one chunk per day/session)
+          - preserve input order (already time-sorted in source)
+          - include all annotated messages (is_context=False)
           - keep system messages
-          - drop last incomplete window (if it exists)
-          - attach gold labels per chunk if available (list aligned to messages)
+          - attach gold labels per chunk (list aligned to messages)
+
+        The downstream runners consume chunks sequentially and build prompts using
+        a sliding context window of size `self.chunk_size`, so we no longer drop
+        tail remainders or hard-split into fixed, non-overlapping windows.
         """
         path = self._resolve_split_path()
         logger.info("Loading Ubuntu IRC messages from %s", path)
@@ -257,58 +260,57 @@ class UbuntuIrcDataset:
         """for s in sessions.values():
             s.sort(key=lambda m: (m.mid))"""
 
-        # 3) Emit EXACT chunk_size chunks per session (drop remainder)
+        # 3) Emit one chunk per session with all annotated messages
         chunks: List[Chunk] = []
         for sess_id, msgs in sessions.items():
-            # Only annotated rows go into 50-message windows
+            # Only annotated rows participate in downstream sliding-window prompts
             annotated = [m for m in msgs if not m.is_context]
 
-            n = len(annotated)
-            if n < self.chunk_size:
+            # Drop trailing empty system stubs (noise rows at end of some days)
+            while annotated and annotated[-1].is_system and not (annotated[-1].text or "").strip():
+                annotated.pop()
+
+            if not annotated:
                 continue
-            for start in range(0, n - self.chunk_size + 1, self.chunk_size):
-                window = annotated[start:start + self.chunk_size]
-                if len(window) != self.chunk_size:
-                    continue
 
-                # Collect gold labels for the window (if all present)
-                window_gold = [m.gold for m in window]
-                if all(g is not None for g in window_gold):
-                    gold_list: Optional[List[Any]] = window_gold
-                else:
-                    gold_list = None
-                    if any(g is not None for g in window_gold):
-                        logger.debug(
-                            "Partial gold found in chunk %s_%06d (some messages missing gold labels).",
-                            sess_id, start
-                        )
+            # Collect gold labels for the session (if all present)
+            gold_values = [m.gold for m in annotated]
+            if all(g is not None for g in gold_values):
+                gold_list: Optional[List[Any]] = gold_values
+            else:
+                gold_list = None
+                if any(g is not None for g in gold_values):
+                    logger.debug(
+                        "Partial gold found in chunk %s (some messages missing gold labels).",
+                        sess_id
+                    )
 
-                # Convenience lists for runners (ids/authors/texts/is_system)
-                ids = [m.mid for m in window]
-                authors = []
-                for m in window:
-                    a = (m.author or "").strip()
-                    if not a:
-                        a = _fallback_author_from_text(m.text)
-                    authors.append(a)
-                texts = [m.text for m in window]
-                is_system = [m.is_system for m in window]
+            # Convenience lists for runners (ids/authors/texts/is_system)
+            ids = [m.mid for m in annotated]
+            authors = []
+            for m in annotated:
+                a = (m.author or "").strip()
+                if not a:
+                    a = _fallback_author_from_text(m.text)
+                authors.append(a)
+            texts = [m.text for m in annotated]
+            is_system = [m.is_system for m in annotated]
 
-                # stable, human-readable chunk_id
-                chunk_id = f"{sess_id}_{start:06d}"
+            # stable, human-readable chunk_id (one per session/day)
+            chunk_id = f"{sess_id}"
 
-                chunks.append(Chunk(
-                    chunk_id=chunk_id,
-                    messages=window,
-                    ids=ids,
-                    authors=authors,
-                    texts=texts,
-                    is_system=is_system,
-                    gold=gold_list
-                ))
+            chunks.append(Chunk(
+                chunk_id=chunk_id,
+                messages=annotated,
+                ids=ids,
+                authors=authors,
+                texts=texts,
+                is_system=is_system,
+                gold=gold_list
+            ))
 
         logger.info(
-            "Built %d chunks (size=%d) across %d sessions for split=%s",
-            len(chunks), self.chunk_size, len(sessions), self.split
+            "Built %d chunks (context_size=%d) for split=%s",
+            len(chunks), self.chunk_size, self.split
         )
         return chunks

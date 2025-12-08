@@ -84,6 +84,7 @@ def main():
     ds = _make_dataset(run.dataset, paths, run)
     chunks = ds.load_chunks()
     prompts = PromptLoader(Path(cfg.paths.prompts_dir))
+    window_size = int(run.chunk_size)
 
     # System prompt by dataset (mirrors BR runner)
     if run.dataset.lower() == "ubuntu_irc":
@@ -103,7 +104,8 @@ def main():
         n = len(ch.ids)
         display_ids = [str(j + 1) for j in range(n)]
         for i in range(n):
-            user_prompt = _build_user_prompt_for_step(display_ids, ch.authors, ch.texts, i)
+            window_start = max(0, i - window_size)
+            user_prompt = _build_user_prompt_for_step(display_ids, ch.authors, ch.texts, i, window_start=window_start)
             cid = _make_custom_id(ch.chunk_id, i)
             messages = [{"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt}]
@@ -178,20 +180,25 @@ def main():
                 parents[i] = i
                 continue
 
+            window_start = max(0, i - window_size)
+            visible_map = {display_ids[j]: j for j in range(window_start, i)}
+
             # Mirror best_response.py logic exactly:
             parent_idx = i  # default self
             if tok is not None:
                 if tok == display_ids[i]:
                     parent_idx = i
                 else:
-                    try:
-                        k = int(tok)
-                        if 1 <= k <= i:  # prior only (DISPLAY index)
-                            parent_idx = k - 1
-                        else:
+                    if tok in visible_map:
+                        parent_idx = visible_map[tok]
+                    else:
+                        try:
+                            k = int(tok)
+                            candidate = k - 1
+                            if window_start <= candidate < i:
+                                parent_idx = candidate
+                        except Exception:
                             parent_idx = i
-                    except Exception:
-                        parent_idx = i
 
             # Reroute if chosen parent is a system msg: climb to nearest non-system; else self
             if parent_idx != i and ch.is_system[parent_idx]:
