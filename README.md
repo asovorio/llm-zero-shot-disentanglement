@@ -1,7 +1,7 @@
 # LLM Zero-Shot Disentanglement
 
 ## Overview
-This repository hosts the code for a state-of-the-art zero-shot large-language-model system on the Ubuntu IRC conversation disentanglement benchmark. We began reimplementing the anonymous ACL submission at https://openreview.net/pdf?id=jUCowqC6Lc, then iterated with improvement such as prompt tuning, strengthening the base models, or a family of ensembles to experiment with. The resulting Direct Assignment (DA) and Best Response (BR) variants surpass the previous state-of-the-art Conversation-level precision/recall of ≈53 (as of November 2025) by exceeding 70 on both metrics, and raising other clustering level metrics such as Adjusted Rand Index from ≈83 to ≈89.
+This repository hosts the code for a state-of-the-art zero-shot large-language-model system on the Ubuntu IRC conversation disentanglement benchmark. We began reimplementing the anonymous ACL submission at https://openreview.net/pdf?id=jUCowqC6Lc, then iterated with improvement such as prompt tuning, strengthening the base models, or a family of ensembles to experiment with. The resulting Direct Assignment (DA) and Best Response (BR) variants surpass the previous state-of-the-art Conversation-level precision/recall of ≈53 (as of November 2025) on the test set, with DA reaching ≈58 precision and ≈61 recall, and raising other clustering level metrics such as Adjusted Rand Index from ≈83 to ≈89.
 
 ## Highlights
 - Prompt-optimized DA and BR pipelines that use structured JSON outputs for reproducibility.
